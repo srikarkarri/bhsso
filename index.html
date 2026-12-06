@@ -112,6 +112,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 .so-heat td.h-rank{background:color-mix(in srgb,var(--color-fg) 7%,transparent)}
 .so-heat td.h-p{background:color-mix(in srgb,var(--color-warn) 18%,transparent);color:var(--color-warn)}
 .so-heat td.h-none{color:var(--color-fg-muted)}
+.so-heat td.h-gk{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--so-lab-c) 16%,transparent) 0 6px,transparent 6px 12px);color:var(--so-lab-c);font-weight:var(--cds-font-weight-medium);outline:1px dashed color-mix(in srgb,var(--so-lab-c) 55%,transparent);outline-offset:-1px}
+tr.so-gk td{color:var(--color-fg-muted);font-style:italic}
+.so-sw-gk{display:inline-block;width:12px;height:12px;border-radius:3px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--so-lab-c) 30%,transparent) 0 3px,transparent 3px 6px);outline:1px dashed var(--so-lab-c);outline-offset:-1px}
 .so-detail-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--cds-gap-sm) var(--cds-gap-md)}
 .so-detail-name{font-family:var(--font-anthropic-serif);font-size:26px;font-weight:400}
 .so-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:var(--cds-gap-sm);margin:var(--cds-gap-md) 0}
@@ -251,7 +254,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </div>
       <div class="so-card" id="heat-card">
         <h3 class="so-h3">Best Bridgeland place at each invitational</h3>
-        <div class="so-legend"><span><i class="so-sw" data-draw="swGold"></i>1st place</span><span><i class="so-sw" data-draw="swMedal"></i>Medal</span><span><i class="so-sw" data-draw="swRank"></i>No medal</span><span><i class="so-sw" data-draw="swP"></i>Competed, no rank or no-show</span></div>
+        <div class="so-legend"><span><i class="so-sw" data-draw="swGold"></i>1st place</span><span><i class="so-sw" data-draw="swMedal"></i>Medal</span><span><i class="so-sw" data-draw="swRank"></i>No medal</span><span><i class="so-sw" data-draw="swP"></i>Competed, no rank or no-show</span><span><i class="so-sw-gk"></i>GK: gatekept on purpose, not counted</span></div>
         <div class="so-tablewrap" data-draw="heat" data-source="heat invitationals"></div>
       </div>
     </div>
@@ -296,6 +299,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <li>A medal means placing within that invitational's medal cutoff (set on the sheet's Lists tab).</li>
       <li>Ready: in-person medal rate at least <b data-draw="thr" data-i="0" data-source="thresholds" data-field="Value" data-row="0">—</b> and average in-person place <b data-draw="thr" data-i="1" data-source="thresholds" data-field="Value" data-row="1">—</b> or better. Close: at least <b data-draw="thr" data-i="2" data-source="thresholds" data-field="Value" data-row="2">—</b> and <b data-draw="thr" data-i="3" data-source="thresholds" data-field="Value" data-row="3">—</b> or better. Otherwise Not yet.</li>
       <li>Satellite results (online invitationals) are shown but do not count toward readiness.</li>
+      <li>Gatekept (GK): when a team holds back in an event on purpose to protect its methods, that result is marked Gatekept on the sheet. That invitational is then skipped for that event's best-team averages, medal rates and readiness, so it doesn't count against us.</li>
       <li>Captain's call: when a captain picks Ready, Close or Not yet in the State ready? (captain) column of a Summary tab, that choice is used everywhere on this page in place of the calculated readiness, and is marked "captain".</li>
     </ul>
   </details>
@@ -476,7 +480,8 @@ dash.calc('heat', {
     const out = [];
     groups.forEach((rows, k) => {
       const [event, inv] = k.split('\u0000');
-      const ranked = rows.filter((r) => typeof r['Placement'] === 'number');
+      const gk = rows.some((r) => String(r['Penalty / issue'] || '').toLowerCase() === 'gatekept');
+      const ranked = gk ? [] : rows.filter((r) => typeof r['Placement'] === 'number');
       const best = ranked.length ? ranked.reduce((a, b) => (b['Placement'] < a['Placement'] ? b : a)) : null;
       const c = cut.get(inv);
       out.push({
@@ -486,7 +491,7 @@ dash.calc('heat', {
         'Best': best ? best['Placement'] : null,
         'Best team': best ? best['Team name'] : null,
         'Medal': best && typeof c === 'number' && best['Placement'] <= c ? 'Yes' : 'No',
-        'Status': best ? 'Ranked' : (rows.some((r) => r['Penalty / issue'] === 'No-show') ? 'No-show' : 'No rank')
+        'Status': gk ? 'Gatekept' : best ? 'Ranked' : (rows.some((r) => r['Penalty / issue'] === 'No-show') ? 'No-show' : 'No rank')
       });
     });
     return out;
@@ -518,7 +523,7 @@ dash.calc('ipMedals', {
     const ip = new Set(invitationals.filter((i) => i['Format'] === 'In-person').map((i) => i['Invitational']));
     const m = new Map();
     heat.forEach((h) => {
-      if (!ip.has(h['Invitational'])) return;
+      if (!ip.has(h['Invitational']) || h['Status'] === 'Gatekept') return;
       const o = m.get(h['Event']) || {n: 0, y: 0};
       o.n += 1;
       if (h['Medal'] === 'Yes') o.y += 1;
@@ -787,6 +792,7 @@ dash.draw('heat', (el) => {
       if (!c) { td.className = 'h-none'; td.textContent = '·'; return; }
       td.setAttribute('data-source', 'heat'); td.setAttribute('data-field', 'Best');
       td.setAttribute('data-where', 'Event=' + U.enc(r['Event']) + '&Invitational=' + U.enc(i['Invitational']));
+      if (c['Status'] === 'Gatekept') { td.className = 'h-gk'; td.textContent = 'GK'; td.title = 'Gatekept on purpose to protect our methods; not counted in averages, medal rates or readiness'; return; }
       if (c['Best'] == null) { td.className = 'h-p'; td.textContent = c['Status'] === 'No-show' ? 'NS' : 'P'; return; }
       td.className = c['Medal'] === 'Yes' ? (c['Best'] === 1 ? 'h-gold' : 'h-medal') : 'h-rank';
       td.textContent = String(c['Best']);
@@ -848,10 +854,12 @@ dash.draw('detailRows', (tb) => {
     tr.insertCell().textContent = r['Invitational'] || '';
     tr.insertCell().textContent = r['Format'] || '';
     tr.insertCell().textContent = r['Team name'] || '';
-    const p = tr.insertCell(); p.className = 'n'; p.textContent = r['Placement'] == null ? '–' : String(r['Placement']);
+    const isGk = String(r['Penalty / issue'] || '').toLowerCase() === 'gatekept';
+    const p = tr.insertCell(); p.className = 'n'; p.textContent = isGk ? 'GK' : (r['Placement'] == null ? '–' : String(r['Placement']));
+    if (isGk) { p.title = r['Comments'] || 'Gatekept on purpose; not counted'; tr.classList.add('so-gk'); }
     const n = tr.insertCell(); n.className = 'n'; n.textContent = r['Teams in event'] == null ? '–' : String(r['Teams in event']);
     const md = tr.insertCell(); if (r['Medaled?'] === 'Yes') { const pl = document.createElement('span'); pl.className = 'so-pill r-Ready'; pl.textContent = 'Medal'; md.append(pl); } else md.textContent = r['Medaled?'] === 'No' ? 'No' : '–';
-    tr.insertCell().textContent = r['Penalty / issue'] || '';
+    tr.insertCell().textContent = isGk ? 'Gatekept (not counted)' : (r['Penalty / issue'] || '');
   });
 });
 
